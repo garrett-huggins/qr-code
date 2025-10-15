@@ -7,36 +7,36 @@ import {
   Method,
   State,
   Watch,
-} from '@stencil/core';
+} from "@stencil/core";
 
-import { addPlugin, animate } from 'just-animate';
-import { waapiPlugin } from 'just-animate/lib.es2015/web';
+import { addPlugin, animate } from "just-animate";
+import { waapiPlugin } from "just-animate/lib.es2015/web";
 addPlugin(waapiPlugin);
 
 // Comment below and line 149 build for production:
-import { player } from 'just-animate/lib.es2015/tools';
+import { player } from "just-animate/lib.es2015/tools";
 
-import qrcode from 'qrcode-generator';
+import qrcode from "qrcode-generator";
 import {
   getAnimationPreset,
   QRCodeAnimation,
   QRCodeEntity,
   AnimationPreset,
-} from './animations';
+} from "./animations";
 
 @Component({
-  tag: 'qr-code',
-  styleUrl: 'qr-code.css',
+  tag: "qr-code",
+  styleUrl: "qr-code.css",
   shadow: true,
 })
 export class BpQRCode {
   @Element() qrCodeElement: HTMLElement;
 
-  @Prop() contents = '';
-  @Prop() protocol: string = '';
-  @Prop() moduleColor: string = '#000';
-  @Prop() positionRingColor: string = '#000';
-  @Prop() positionCenterColor: string = '#000';
+  @Prop() contents = "";
+  @Prop() protocol: string = "";
+  @Prop() moduleColor: string = "#000";
+  @Prop() positionRingColor: string = "#000";
+  @Prop() positionCenterColor: string = "#000";
   @Prop() maskXToYRatio: number = 1;
   @Prop() squares: boolean = false;
 
@@ -57,35 +57,48 @@ export class BpQRCode {
     this.codeRendered.emit();
   }
 
-  @Watch('contents')
-  @Watch('protocol')
-  @Watch('moduleColor')
-  @Watch('positionRingColor')
-  @Watch('positionCenterColor')
-  @Watch('maskXToYRatio')
-  @Watch('squares')
+  @Watch("contents")
+  @Watch("protocol")
+  @Watch("moduleColor")
+  @Watch("positionRingColor")
+  @Watch("positionCenterColor")
+  @Watch("maskXToYRatio")
+  @Watch("squares")
   updateQR() {
     /**
      * E.g. Firefox, as of Firefox 61
      */
     const isUsingWebComponentPolyfill =
       (this.qrCodeElement as any) === this.qrCodeElement.shadowRoot;
-    const realSlot = this.qrCodeElement.shadowRoot.querySelector('slot');
+    const realSlot = this.qrCodeElement.shadowRoot.querySelector("slot");
     const hasSlot = isUsingWebComponentPolyfill
-      ? this.qrCodeElement.querySelector('[slot]')
+      ? this.qrCodeElement.querySelector("[slot]")
         ? true
         : false
       : realSlot
       ? realSlot.assignedNodes().length > 0
       : false;
 
-    this.data = this.generateQRCodeSVG(this.contents, hasSlot);
+    // Get the icon HTML if slot exists
+    let iconHTML = "";
+    if (hasSlot) {
+      const slotElement = isUsingWebComponentPolyfill
+        ? this.qrCodeElement.shadowRoot.querySelector("[slot]")
+        : realSlot
+        ? realSlot.assignedNodes()[0]
+        : null;
+      if (slotElement) {
+        iconHTML = (slotElement as HTMLElement).outerHTML || "";
+      }
+    }
+
+    this.data = this.generateQRCodeSVG(this.contents, hasSlot, iconHTML);
   }
 
   @Method()
   animateQRCode(animation?: AnimationPreset | QRCodeAnimation) {
     this.executeAnimation(
-      typeof animation === 'string' ? getAnimationPreset(animation) : animation
+      typeof animation === "string" ? getAnimationPreset(animation) : animation
     );
   }
 
@@ -94,18 +107,37 @@ export class BpQRCode {
     return this.moduleCount;
   }
 
+  @Method()
+  downloadSVG(filename: string = "qr-code.svg") {
+    const svgElement = this.qrCodeElement.shadowRoot.querySelector("svg");
+    if (!svgElement) return;
+
+    const svgData = new XMLSerializer().serializeToString(svgElement);
+    const svgBlob = new Blob([svgData], {
+      type: "image/svg+xml;charset=utf-8",
+    });
+    const svgUrl = URL.createObjectURL(svgBlob);
+    const downloadLink = document.createElement("a");
+    downloadLink.href = svgUrl;
+    downloadLink.download = filename;
+    document.body.appendChild(downloadLink);
+    downloadLink.click();
+    document.body.removeChild(downloadLink);
+    URL.revokeObjectURL(svgUrl);
+  }
+
   executeAnimation(animation: QRCodeAnimation) {
     const modules = Array.from(
-      this.qrCodeElement.shadowRoot.querySelectorAll('.module')
+      this.qrCodeElement.shadowRoot.querySelectorAll(".module")
     );
     const rings = Array.from(
-      this.qrCodeElement.shadowRoot.querySelectorAll('.position-ring')
+      this.qrCodeElement.shadowRoot.querySelectorAll(".position-ring")
     );
     const centers = Array.from(
-      this.qrCodeElement.shadowRoot.querySelectorAll('.position-center')
+      this.qrCodeElement.shadowRoot.querySelectorAll(".position-center")
     );
     const icons = Array.from(
-      this.qrCodeElement.shadowRoot.querySelectorAll('#icon-wrapper')
+      this.qrCodeElement.shadowRoot.querySelectorAll("#icon-wrapper")
     );
     const setEntityType = (array: Element[], entity: QRCodeEntity) => {
       return array.map((element) => {
@@ -151,10 +183,14 @@ export class BpQRCode {
     timeline.play();
   }
 
-  generateQRCodeSVG(contents: string, maskCenter: boolean) {
+  generateQRCodeSVG(
+    contents: string,
+    maskCenter: boolean,
+    iconHTML: string = ""
+  ) {
     const qr = qrcode(
       /* Auto-detect QR Code version to use */ 0,
-      /* Highest error correction level */ 'H'
+      /* Highest error correction level */ "H"
     );
     qr.addData(contents);
     qr.make();
@@ -162,6 +198,13 @@ export class BpQRCode {
     this.moduleCount = qr.getModuleCount();
     const pixelSize = this.moduleCount + margin * 2;
     const coordinateShift = pixelSize / 2;
+
+    // Calculate icon size and position
+    const iconSizePercent = 18 * this.maskXToYRatio;
+    const iconSize = (pixelSize * iconSizePercent) / 100;
+    const iconX = -iconSize / 2;
+    const iconY = -iconSize / 2;
+
     return `
     <svg
         version="1.1"
@@ -200,6 +243,22 @@ export class BpQRCode {
       this.moduleColor,
       coordinateShift
     )}
+    ${
+      iconHTML && maskCenter
+        ? `
+    <svg
+        id="icon-wrapper"
+        x="${iconX}"
+        y="${iconY}"
+        width="${iconSize}"
+        height="${iconSize}"
+        data-column="${this.moduleCount / 2}"
+        data-row="${this.moduleCount / 2}">
+        ${iconHTML}
+    </svg>
+    `
+        : ""
+    }
     </svg>`;
 
     function renderQRPositionDetectionPatterns(
@@ -269,7 +328,7 @@ export class BpQRCode {
       moduleFill: string,
       coordinateShift: number
     ) {
-      let svg = '';
+      let svg = "";
       for (let column = 0; column < count; column += 1) {
         const positionX = column + margin;
         for (let row = 0; row < count; row += 1) {
@@ -346,23 +405,22 @@ export class BpQRCode {
     }
   }
 
+  handleDownloadClick = () => {
+    this.downloadSVG();
+  };
+
   render() {
     return (
-      <div id="qr-container">
-        <div
-          id="icon-container"
-          style={this.squares ? { display: 'none', visibility: 'hidden' } : {}}
-        >
-          <div
-            id="icon-wrapper"
-            style={{ width: `${18 * this.maskXToYRatio}%` }}
-            data-column={this.moduleCount / 2}
-            data-row={this.moduleCount / 2}
-          >
+      <div>
+        <div id="qr-container">
+          {/* Hidden slot to capture icon content */}
+          <div style={{ display: "none" }}>
             <slot name="icon" />
           </div>
+          {/* Actual QR SVG with embedded icon */}
+          <div innerHTML={this.data} />
         </div>
-        <div innerHTML={this.data} />
+        <button onClick={this.handleDownloadClick}>Download SVG</button>
       </div>
     );
   }

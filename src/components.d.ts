@@ -36,6 +36,7 @@ declare global {
     interface QrCode {
       'animateQRCode': (animation?: AnimationPreset | QRCodeAnimation) => void;
       'contents': string;
+      'downloadSVG': (filename?: string) => void;
       'getModuleCount': () => number;
       'maskXToYRatio': number;
       'moduleColor': string;
