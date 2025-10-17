@@ -79,7 +79,7 @@ export class BpQRCode {
       ? realSlot.assignedNodes().length > 0
       : false;
 
-    // Get the icon HTML if slot exists
+    // Extract the icon HTML from the slot <img> src
     let iconHTML = "";
     if (hasSlot) {
       const slotElement = isUsingWebComponentPolyfill
@@ -88,7 +88,14 @@ export class BpQRCode {
         ? realSlot.assignedNodes()[0]
         : null;
       if (slotElement) {
-        iconHTML = (slotElement as HTMLElement).outerHTML || "";
+        // svg url
+        const svgURL = (slotElement as HTMLImageElement).src;
+        fetch(svgURL)
+          .then((response) => response.text())
+          .then((svgData) => {
+            this.data = this.generateQRCodeSVG(this.contents, hasSlot, svgData);
+          });
+        return;
       }
     }
 
@@ -245,18 +252,7 @@ export class BpQRCode {
     )}
     ${
       iconHTML && maskCenter
-        ? `
-    <svg
-        id="icon-wrapper"
-        x="${iconX}"
-        y="${iconY}"
-        width="${iconSize}"
-        height="${iconSize}"
-        data-column="${this.moduleCount / 2}"
-        data-row="${this.moduleCount / 2}">
-        ${iconHTML}
-    </svg>
-    `
+        ? this.renderIconSVG(iconHTML, iconX, iconY, iconSize)
         : ""
     }
     </svg>`;
@@ -403,6 +399,57 @@ export class BpQRCode {
         column <= safelyRemovableEndX
       );
     }
+  }
+
+  renderIconSVG(
+    iconHTML: string,
+    iconX: number,
+    iconY: number,
+    iconSize: number
+  ): string {
+    // Extract viewBox or width/height from the original SVG
+    const viewBoxMatch = iconHTML.match(/viewBox\s*=\s*["']([^"']+)["']/);
+    const widthMatch = iconHTML.match(/width\s*=\s*["']?([^"'\s>]+)["']?/);
+    const heightMatch = iconHTML.match(/height\s*=\s*["']?([^"'\s>]+)["']?/);
+
+    // Default size if no viewBox or width/height found
+    let svgWidth = 100;
+    let svgHeight = 100;
+
+    if (viewBoxMatch) {
+      const viewBoxValues = viewBoxMatch[1].split(/[\s,]+/).map(Number);
+      if (viewBoxValues.length >= 4) {
+        svgWidth = viewBoxValues[2];
+        svgHeight = viewBoxValues[3];
+      }
+    } else if (widthMatch && heightMatch) {
+      svgWidth = parseFloat(widthMatch[1]);
+      svgHeight = parseFloat(heightMatch[1]);
+    }
+
+    // Calculate scale to fit within iconSize while maintaining aspect ratio
+    const scale = Math.min(iconSize / svgWidth, iconSize / svgHeight);
+
+    // Calculate centering offset after scaling
+    const scaledWidth = svgWidth * scale;
+    const scaledHeight = svgHeight * scale;
+    const centerOffsetX = (iconSize - scaledWidth) / 2;
+    const centerOffsetY = (iconSize - scaledHeight) / 2;
+
+    // Strip outer SVG tags and get inner content (will group inside <g>)
+    const innerSVG = iconHTML.replace(/<svg[^>]*>/, "").replace(/<\/svg>$/, "");
+
+    return `
+    <g id="icon-wrapper" 
+       data-column="${this.moduleCount / 2}"
+       data-row="${this.moduleCount / 2}">
+      <g transform="translate(${iconX + centerOffsetX}, ${
+      iconY + centerOffsetY
+    }) scale(${scale})">
+        ${innerSVG}
+      </g>
+    </g>
+    `;
   }
 
   handleDownloadClick = () => {
